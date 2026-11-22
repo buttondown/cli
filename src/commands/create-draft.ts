@@ -15,6 +15,8 @@ export async function createDraft(
   await fs.ensureDir(emailsDir);
 
   const slug = title
+    .normalize("NFKD")
+    .replaceAll(/\p{M}/gu, "")
     .toLowerCase()
     .replaceAll(/[^a-z\d]+/g, "-")
     .replaceAll(/(^-|-$)/g, "");

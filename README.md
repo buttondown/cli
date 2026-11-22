@@ -35,6 +35,12 @@ You can also provide your API key directly:
 buttondown login --api-key=your-api-key
 ```
 
+Or pipe it in, which keeps the key out of your shell history:
+
+```bash
+echo "$BUTTONDOWN_API_KEY" | buttondown login
+```
+
 ### Download Content
 
 Pull your emails and attachments from Buttondown:
@@ -134,7 +140,7 @@ When writing your emails, you can reference local images with relative paths (e.
 ## Options
 
 - `--api-key, -k` - Your Buttondown API key (for login)
-- `--base-url, -b` - API base URL (default: https://api.buttondown.com/v1)
+- `--base-url, -b` - API base URL (default: the one used at login, otherwise https://api.buttondown.com/v1)
 - `--directory, -d` - Directory to store or read Buttondown content (default: ./buttondown)
 - `--dry-run` - Preview changes without uploading (push only)
 - `--force, -f` - Overwrite existing credentials (login only)

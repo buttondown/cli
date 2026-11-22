@@ -24,6 +24,15 @@ describe("create", () => {
     return delay(500);
   }
 
+  test("should keep accented letters in the slug", async () => {
+    render(<Create directory={tempDir} title="Café Crème" />);
+
+    await delay(500);
+
+    const files = await readdir(path.join(tempDir, "emails"));
+    expect(files).toEqual(["cafe-creme.md"]);
+  });
+
   test("should reject titles that produce empty slugs", async () => {
     const { lastFrame } = render(
       <Create directory={tempDir} title="🎉 ✨ 🚀" />,

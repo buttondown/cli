@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import {
+  canonicalizeForDiff,
   deserialize,
   LOCAL_SNIPPETS_RESOURCE,
   REMOTE_SNIPPETS_RESOURCE,
@@ -94,6 +95,16 @@ describe("snippets", () => {
       expect(snippet.id).toBe(SAMPLE_SNIPPET.id);
       expect(snippet.name).toBe(SAMPLE_SNIPPET.name);
       expect(snippet.content).toBe(SAMPLE_SNIPPET.content);
+    });
+  });
+
+  describe("canonicalizeForDiff", () => {
+    it("should treat a pulled snippet with an empty name as unchanged", () => {
+      const remote = { ...SAMPLE_SNIPPET, name: "" };
+      const { snippet } = deserialize(serialize(remote));
+      const local = { identifier: remote.identifier, ...snippet };
+
+      expect(canonicalizeForDiff(local)).toBe(canonicalizeForDiff(remote));
     });
   });
 

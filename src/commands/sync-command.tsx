@@ -110,8 +110,9 @@ export function useSyncCommand(
 export function Warnings({ warnings }: { warnings: string[] }) {
   return (
     <>
-      {warnings.map((warning) => (
-        <Box key={warning}>
+      {warnings.map((warning, index) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: warnings can repeat
+        <Box key={index}>
           <Text color="yellow">Warning: {warning}</Text>
         </Box>
       ))}
@@ -127,8 +128,9 @@ export function ResourceResults({ stats }: { stats: Stats }) {
           <Text color={result.failed > 0 ? "yellow" : "green"}>
             {`${resource}: ${result.updated} updated, ${result.created} created, ${result.deleted} deleted, ${result.failed} failed`}
           </Text>
-          {result.errors.map((error) => (
-            <Text key={error} color="red">{`  ${error}`}</Text>
+          {result.errors.map((error, index) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: errors can repeat
+            <Text key={index} color="red">{`  ${error}`}</Text>
           ))}
         </Box>
       ))}

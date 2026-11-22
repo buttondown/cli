@@ -33,9 +33,12 @@ export async function performLogin(
   throwIfError(response, "API key validation failed");
 
   config.set("apiKey", trimmedKey);
+  config.set("baseUrl", options.baseUrl);
   const username = response.data?.results?.[0]?.username;
   if (username) {
     config.set("username", username);
+  } else {
+    config.delete("username");
   }
   return { status: "logged_in" };
 }

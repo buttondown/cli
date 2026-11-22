@@ -1,4 +1,4 @@
-import { writeFile } from "node:fs/promises";
+import { stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import {
   canonicalizeForDiff as canonicalizeAutomation,
@@ -230,6 +230,12 @@ export async function* push(
 ): AsyncGenerator<ProgressEvent> {
   yield { type: "start" };
 
+  if (!(await stat(configuration.directory).catch(() => null))?.isDirectory()) {
+    throw new Error(
+      `Directory ${configuration.directory} does not exist. Run 'buttondown pull' first or pass --directory.`,
+    );
+  }
+
   // 1. Read sync state
   const syncState = await readSyncState(configuration.directory);
   const syncedImages = { ...syncState.syncedImages };
@@ -334,6 +340,9 @@ export async function* push(
         if (inherited) {
           resolved.editor_mode = inherited;
         }
+      }
+      if (resolved.attachments === undefined && resolved.id) {
+        resolved.attachments = remoteEmailsById.get(resolved.id)?.attachments;
       }
       return { ...entry, resolved };
     });

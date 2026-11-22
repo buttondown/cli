@@ -1,5 +1,10 @@
 #!/usr/bin/env bash
-#MISE description="Lint TypeScript files"
+#MISE description="Lint TypeScript files (check-only when CI=true, auto-fix otherwise)"
 #MISE sources=["src/**/*"]
-bun lint:fix
+set -euo pipefail
+if [ "${CI:-}" = "true" ]; then
+  bun lint --error-on-warnings
+else
+  bun lint:fix
+fi
 bunx tsc --noEmit

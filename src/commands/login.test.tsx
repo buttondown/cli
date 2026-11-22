@@ -64,6 +64,36 @@ describe("login", () => {
     expect(config.get("apiKey")).toBe(randomKey);
   });
 
+  test("should remember the base URL the key was validated against", async () => {
+    const { frames } = render(
+      <Login apiKey="key" baseUrl="http://localhost:8000/v1" />,
+    );
+
+    await delay(200);
+
+    expect(frames.join("\n")).toContain("Logged in.");
+    expect(createConfig().get("baseUrl")).toBe("http://localhost:8000/v1");
+  });
+
+  test("should forget the previous username when the new key has none", async () => {
+    createConfig().set("apiKey", "old-key");
+    createConfig().set("username", "old-user");
+    mockFetch((_, url) => {
+      if (url.pathname === "/newsletters") {
+        return jsonResponse({ results: [], count: 0 });
+      }
+    });
+
+    const { frames } = render(
+      <Login apiKey="new-key" force={true} baseUrl={BASE_URL} />,
+    );
+
+    await delay(200);
+
+    expect(frames.join("\n")).toContain("Logged in.");
+    expect(createConfig().get("username")).toBeUndefined();
+  });
+
   test("should trim whitespace from pasted keys", async () => {
     const randomKey = Math.random().toString(36).slice(2, 15);
     const { frames } = render(

@@ -1,4 +1,11 @@
-import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  readFile,
+  rename,
+  stat,
+  unlink,
+  writeFile,
+} from "node:fs/promises";
 import path from "node:path";
 import fg from "fast-glob";
 import { emptyResult, type OperationResult } from "./types.js";
@@ -87,6 +94,14 @@ export async function writeLocalFiles<T>(options: {
   await mkdir(resourceDir, { recursive: true });
 
   const result = emptyResult();
+  const claimedFiles = new Set<string>();
+  for (const item of options.items) {
+    const id = options.idOf(item);
+    const previousPath = id ? options.existingPathById.get(id) : undefined;
+    const key = previousPath ? await fileKey(previousPath) : undefined;
+    if (key) claimedFiles.add(key);
+  }
+
   const usedFilenames = new Set<string>();
   const writes: Array<{ item: T; filePath: string; previousPath?: string }> =
     [];
@@ -98,30 +113,79 @@ export async function writeLocalFiles<T>(options: {
       stem = sanitizeFilenameStem(`${stem}-${fallback.slice(0, 8)}`, fallback);
     }
     usedFilenames.add(stem);
+    const filePath = path.resolve(resourceDir, `${stem}${options.extension}`);
+    const existingKey = await fileKey(filePath);
+    if (existingKey !== undefined && !claimedFiles.has(existingKey)) {
+      result.failed++;
+      result.errors.push(
+        `${path.join(options.name, `${stem}${options.extension}`)}: not overwriting a local file that isn't ${id ?? "this item"}; move it aside and pull again`,
+      );
+      continue;
+    }
     writes.push({
       item,
-      filePath: path.resolve(resourceDir, `${stem}${options.extension}`),
+      filePath,
       previousPath: id ? options.existingPathById.get(id) : undefined,
     });
   }
 
   const targetPaths = new Set(writes.map((w) => w.filePath));
+  const stalePaths: string[] = [];
   for (const write of writes) {
+    if (
+      !write.previousPath ||
+      write.previousPath === write.filePath ||
+      targetPaths.has(write.previousPath)
+    ) {
+      continue;
+    }
+    const previousKey = await fileKey(write.previousPath);
+    if (previousKey === undefined) continue;
+    if (previousKey === (await fileKey(write.filePath))) {
+      await rename(write.previousPath, write.filePath);
+    } else {
+      stalePaths.push(write.previousPath);
+    }
+  }
+
+  const writtenFiles = new Set<string>();
+  const keptPaths = new Set<string>();
+  for (const write of writes) {
+    const existingKey = await fileKey(write.filePath);
+    if (existingKey !== undefined && writtenFiles.has(existingKey)) {
+      result.failed++;
+      result.errors.push(
+        `${path.join(options.name, path.basename(write.filePath))}: another pulled item already wrote to this file (names differing only in case?)`,
+      );
+      if (write.previousPath) keptPaths.add(write.previousPath);
+      continue;
+    }
     await writeFile(write.filePath, options.serialize(write.item));
+    const key = await fileKey(write.filePath);
+    if (key) writtenFiles.add(key);
     if (write.previousPath) {
       result.updated++;
     } else {
       result.created++;
     }
   }
-  for (const write of writes) {
-    if (
-      write.previousPath &&
-      write.previousPath !== write.filePath &&
-      !targetPaths.has(write.previousPath)
-    ) {
-      await unlink(write.previousPath);
+  for (const stalePath of stalePaths) {
+    if (keptPaths.has(stalePath)) continue;
+    const key = await fileKey(stalePath);
+    if (key && !writtenFiles.has(key)) {
+      await unlink(stalePath);
     }
   }
   return result;
+}
+
+async function fileKey(filePath: string): Promise<string | undefined> {
+  try {
+    const stats = await stat(filePath, { bigint: true });
+    return stats.ino === 0n
+      ? path.resolve(filePath)
+      : `${stats.dev}:${stats.ino}`;
+  } catch {
+    return undefined;
+  }
 }

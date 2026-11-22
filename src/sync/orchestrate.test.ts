@@ -1,5 +1,12 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { collect, jsonResponse, mockFetch, parseUrl } from "../test-helpers.js";
@@ -123,6 +130,118 @@ describe("orchestrate", () => {
 
       await expect(collect(pull(config()))).rejects.toThrow("boom");
     });
+
+    test("stops paginating when the API reports no next page", async () => {
+      const pages: string[] = [];
+      mockFetch(async (_, url) => {
+        if (url.pathname !== "/emails") return undefined;
+        const page = url.searchParams.get("page") ?? "1";
+        pages.push(page);
+        if (page !== "1") {
+          return jsonResponse(
+            { code: "not_found", detail: "Page not found." },
+            403,
+          );
+        }
+        return jsonResponse({
+          results: Array.from({ length: 100 }, (_, index) => ({
+            id: `email_${index}`,
+            subject: `Email ${index}`,
+            slug: `email-${index}`,
+            body: "hello",
+          })),
+          next: null,
+          count: 100,
+        });
+      });
+
+      await collect(pull(config()));
+
+      expect(pages).toEqual(["1"]);
+      const files = await readdir(path.join(tempDir, "emails"));
+      expect(files).toHaveLength(100);
+    });
+
+    test("follows next links across pages", async () => {
+      mockFetch(async (_, url) => {
+        if (url.pathname !== "/emails") return undefined;
+        const page = Number(url.searchParams.get("page") ?? "1");
+        return jsonResponse({
+          results: [
+            {
+              id: `email_${page}`,
+              subject: `Email ${page}`,
+              slug: `email-${page}`,
+              body: "hello",
+            },
+          ],
+          next:
+            page < 3 ? `https://api.example.com/emails?page=${page + 1}` : null,
+          count: 3,
+        });
+      });
+
+      await collect(pull(config()));
+
+      const files = await readdir(path.join(tempDir, "emails"));
+      expect(files.sort()).toEqual(["email-1.md", "email-2.md", "email-3.md"]);
+    });
+
+    test("does not overwrite a local draft whose slug matches a remote email", async () => {
+      const emailsDir = path.join(tempDir, "emails");
+      await mkdir(emailsDir, { recursive: true });
+      const draft = serializeEmail({
+        subject: "Weekly Update",
+        slug: "weekly-update",
+        body: "my unpushed draft",
+      });
+      await writeFile(path.join(emailsDir, "weekly-update.md"), draft);
+
+      mockFetch(async (_, url) => {
+        if (url.pathname === "/emails")
+          return jsonResponse({
+            results: [
+              {
+                id: "email_remote",
+                subject: "Weekly Update",
+                slug: "weekly-update",
+                body: "remote body",
+              },
+            ],
+            count: 1,
+          });
+      });
+
+      const events = await collect(pull(config()));
+
+      expect(
+        await readFile(path.join(emailsDir, "weekly-update.md"), "utf8"),
+      ).toBe(draft);
+      expect(await readdir(emailsDir)).toEqual(["weekly-update.md"]);
+      const emails = events.find(
+        (e) => e.type === "resource" && e.resource === "emails",
+      ) as Extract<ProgressEvent, { type: "resource" }>;
+      expect(emails.result.failed).toBe(1);
+      expect(emails.result.errors[0]).toContain("weekly-update.md");
+    });
+
+    test("keeps writing a pulled email to its own file on later pulls", async () => {
+      mockFetch(async (_, url) => {
+        if (url.pathname === "/emails")
+          return jsonResponse({
+            results: [
+              { id: "email_1", subject: "Hi", slug: "hi", body: "hello" },
+            ],
+            count: 1,
+          });
+      });
+
+      await collect(pull(config()));
+      await collect(pull(config()));
+
+      const files = await readdir(path.join(tempDir, "emails"));
+      expect(files).toEqual(["hi.md"]);
+    });
   });
 
   describe("push", () => {
@@ -218,6 +337,62 @@ describe("orchestrate", () => {
       );
       expect(emailPatches).toHaveLength(1);
       expect(emailPatches[0].pathname).toBe("/emails/email_changed");
+    });
+
+    test("does not PATCH an email whose file leaves remote attachments unspecified", async () => {
+      const emailsDir = await seedDirectory();
+      const remote = {
+        id: "email_1",
+        subject: "Same",
+        slug: "same",
+        body: "no changes",
+        attachments: ["att_1"],
+      };
+      const { attachments: _, ...local } = remote;
+      await writeFile(path.join(emailsDir, "same.md"), serializeEmail(local));
+
+      const recorded = mockFetch(async (_, url) => {
+        if (url.pathname === "/emails")
+          return jsonResponse({ results: [remote], count: 1 });
+      });
+
+      await collect(push(config()));
+
+      expect(
+        recorded.filter(
+          (r) => r.method === "PATCH" && r.pathname.startsWith("/emails/"),
+        ),
+      ).toEqual([]);
+    });
+
+    test("detaches attachments when the file declares an empty list", async () => {
+      const emailsDir = await seedDirectory();
+      const remote = {
+        id: "email_1",
+        subject: "Same",
+        slug: "same",
+        body: "no changes",
+        attachments: ["att_1"],
+      };
+      await writeFile(
+        path.join(emailsDir, "same.md"),
+        "---\nid: email_1\nsubject: Same\nslug: same\nattachments: []\n---\n\nno changes",
+      );
+
+      const recorded = mockFetch(async (_, url) => {
+        if (url.pathname === "/emails")
+          return jsonResponse({ results: [remote], count: 1 });
+      });
+
+      await collect(push(config()));
+
+      const patches = recorded.filter(
+        (r) => r.method === "PATCH" && r.pathname === "/emails/email_1",
+      );
+      expect(patches).toHaveLength(1);
+      expect((patches[0].body as { attachments: unknown }).attachments).toEqual(
+        [],
+      );
     });
 
     test("uploads new images before PATCHing the emails that reference them", async () => {
@@ -322,6 +497,28 @@ describe("orchestrate", () => {
       expect(state.syncedImages.img_fresh.url).toBe(
         "https://assets.buttondown.email/images/fresh.png",
       );
+    });
+
+    test("refuses to push from a directory that does not exist", async () => {
+      const requests = mockFetch();
+      const directory = path.join(tempDir, "typo");
+
+      await expect(collect(push({ ...config(), directory }))).rejects.toThrow(
+        "does not exist",
+      );
+      expect(requests).toEqual([]);
+      await expect(readdir(directory)).rejects.toThrow();
+    });
+
+    test("tolerates a trailing slash on the base URL", async () => {
+      await seedDirectory();
+      const requests = mockFetch();
+
+      await collect(
+        push({ ...config(), baseUrl: "https://api.buttondown.com/v1/" }),
+      );
+
+      expect(requests.map((r) => r.pathname)).toContain("/v1/emails");
     });
 
     test("propagates network failures as thrown exceptions", async () => {

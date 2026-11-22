@@ -75,7 +75,7 @@ export function canonicalizeForDiff(snippet: Partial<Snippet>): string {
   return stableStringify({
     id: snippet.id ?? null,
     identifier: snippet.identifier ?? null,
-    name: snippet.name ?? null,
+    name: snippet.name || null,
     content: (snippet.content ?? "").trim(),
   });
 }

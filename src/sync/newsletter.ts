@@ -13,13 +13,23 @@ import { stableStringify } from "./util.js";
 
 type Newsletter = components["schemas"]["Newsletter"];
 
+const NON_UPDATABLE_FIELDS = [
+  "api_key",
+  "creation_date",
+  "hosting_domain_status",
+  "id",
+  "sending_domain_status",
+  "sharing_networks",
+  "sort",
+] as const;
+
 /**
  * Order-independent, secret-free representation for change detection: the
  * api_key is stripped from local files, so it must not participate in the
  * local-vs-remote comparison either.
  */
 export function canonicalizeForDiff(newsletter: Newsletter): string {
-  return stableStringify(omit(newsletter, ["api_key"]));
+  return stableStringify(omit(newsletter, NON_UPDATABLE_FIELDS));
 }
 
 export const REMOTE_NEWSLETTER_RESOURCE: Resource<Newsletter, Newsletter> = {
@@ -39,15 +49,7 @@ export const REMOTE_NEWSLETTER_RESOURCE: Resource<Newsletter, Newsletter> = {
       "/newsletters/{id}",
       {
         params: { path: { id: value.id } },
-        body: omit(value, [
-          "api_key",
-          "creation_date",
-          "hosting_domain_status",
-          "id",
-          "sending_domain_status",
-          "sharing_networks",
-          "sort",
-        ]),
+        body: omit(value, NON_UPDATABLE_FIELDS),
       },
     );
     throwIfError(result, `Failed to update newsletter ${value.id}`);

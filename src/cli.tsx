@@ -15,6 +15,8 @@ import Pull from "./commands/pull.js";
 import Push from "./commands/push.js";
 import createConfig from "./config.js";
 
+const DEFAULT_BASE_URL = "https://api.buttondown.com/v1";
+
 const COMMAND_HELP: Record<string, string> = {
   login: `
   Usage
@@ -28,6 +30,7 @@ const COMMAND_HELP: Record<string, string> = {
   Examples
     $ buttondown login --api-key=btn_abc123
     $ buttondown login --api-key=btn_abc123 --force
+    $ echo "$BUTTONDOWN_API_KEY" | buttondown login
     $ buttondown login
 `,
   logout: `
@@ -132,7 +135,6 @@ const cli = meow(
       baseUrl: {
         type: "string",
         shortFlag: "b",
-        default: "https://api.buttondown.com/v1",
       },
       directory: {
         type: "string",
@@ -180,34 +182,62 @@ if (!command && !cli.flags.help && !cli.flags.version) {
   process.exit(0);
 }
 
-const resolveApiKey = (commandName: string): string => {
+const fail = (message: string, hint: string): never => {
+  if (cli.flags.json) {
+    console.log(JSON.stringify({ status: "error", error: message }));
+  } else {
+    console.error(`Error: ${message}\n${hint}`);
+  }
+  process.exit(1);
+};
+
+const resolveConfiguration = (commandName: string) => {
   const config = createConfig();
-  const apiKey = cli.flags.apiKey ?? config.get("apiKey");
-  if (!apiKey) {
-    console.error(
-      `Error: No API key specified.
-  buttondown ${commandName} --api-key <your-api-key>
+  const usesStoredLogin = cli.flags.apiKey === undefined;
+  const apiKey =
+    (usesStoredLogin ? config.get("apiKey") : cli.flags.apiKey) ||
+    fail(
+      "No API key specified.",
+      `  buttondown ${commandName} --api-key <your-api-key>
   Or run 'buttondown login --api-key <your-api-key>' first.`,
     );
-    process.exit(1);
-  }
-  return apiKey;
+  return {
+    directory: cli.flags.directory,
+    baseUrl:
+      cli.flags.baseUrl ??
+      (usesStoredLogin ? config.get("baseUrl") : undefined) ??
+      DEFAULT_BASE_URL,
+    apiKey,
+    username: usesStoredLogin ? config.get("username") : undefined,
+  };
 };
 
 switch (command) {
   case "login": {
+    let apiKey = cli.flags.apiKey;
+    if (
+      apiKey === undefined &&
+      !cli.flags.json &&
+      !process.stdin.isTTY &&
+      (cli.flags.force || !createConfig().get("apiKey"))
+    ) {
+      apiKey = "";
+      for await (const chunk of process.stdin) {
+        apiKey += chunk;
+      }
+    }
     if (cli.flags.json) {
-      await runLoginJson(cli.flags.apiKey, {
+      await runLoginJson(apiKey, {
         force: cli.flags.force,
-        baseUrl: cli.flags.baseUrl,
+        baseUrl: cli.flags.baseUrl ?? DEFAULT_BASE_URL,
       });
       break;
     }
     render(
       <Login
-        apiKey={cli.flags.apiKey}
+        apiKey={apiKey}
         force={cli.flags.force}
-        baseUrl={cli.flags.baseUrl}
+        baseUrl={cli.flags.baseUrl ?? DEFAULT_BASE_URL}
       />,
     );
     break;
@@ -223,12 +253,7 @@ switch (command) {
   }
 
   case "pull": {
-    const configuration = {
-      directory: cli.flags.directory,
-      baseUrl: cli.flags.baseUrl,
-      apiKey: resolveApiKey("pull"),
-      username: createConfig().get("username"),
-    };
+    const configuration = resolveConfiguration("pull");
     if (cli.flags.json) {
       await runPullJson(configuration);
       break;
@@ -239,10 +264,7 @@ switch (command) {
 
   case "push": {
     const configuration = {
-      directory: cli.flags.directory,
-      baseUrl: cli.flags.baseUrl,
-      apiKey: resolveApiKey("push"),
-      username: createConfig().get("username"),
+      ...resolveConfiguration("push"),
       dryRun: cli.flags.dryRun,
     };
     if (cli.flags.json) {
@@ -254,29 +276,28 @@ switch (command) {
   }
 
   case "create": {
-    if (!cli.flags.title) {
-      console.error(
-        `Error: No title specified.
-  buttondown create --title "My New Email"
+    const title =
+      cli.flags.title ||
+      fail(
+        "No title specified.",
+        `  buttondown create --title "My New Email"
   buttondown create --title "Launch Announcement" --directory ./my-newsletter`,
       );
-      process.exit(1);
-    }
 
     if (cli.flags.json) {
-      await runCreateJson(cli.flags.directory, cli.flags.title);
+      await runCreateJson(cli.flags.directory, title);
       break;
     }
-    render(<Create directory={cli.flags.directory} title={cli.flags.title} />);
+    render(<Create directory={cli.flags.directory} title={title} />);
     break;
   }
 
   default: {
     if (command) {
-      console.error(
-        `Unknown command: ${command}\n  Run 'buttondown --help' for available commands.`,
+      fail(
+        `Unknown command: ${command}`,
+        "  Run 'buttondown --help' for available commands.",
       );
-      process.exit(1);
     }
   }
 }

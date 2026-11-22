@@ -246,6 +246,19 @@ Third section`;
   });
 
   describe("serialize/deserialize roundtrip", () => {
+    it("should preserve attachments", () => {
+      const { email } = deserialize(
+        serialize({
+          id: "123",
+          subject: "Test",
+          body: "Content",
+          attachments: ["att_1", "att_2"],
+        }),
+      );
+
+      expect(email.attachments).toEqual(["att_1", "att_2"]);
+    });
+
     it("should preserve data through roundtrip", () => {
       const original = {
         id: "123",
@@ -297,27 +310,18 @@ Third section`;
       expect(email.body).toBe(original.body);
     });
 
-    it("should preserve the fancy editor mode through roundtrip", () => {
+    it.each([
+      "fancy",
+      "plaintext",
+    ])("should preserve the %s editor mode through roundtrip", (mode) => {
       const serialized = serialize({
         id: "123",
         subject: "Test",
-        body: "<!-- buttondown-editor-mode: fancy -->Hello world",
+        body: `<!-- buttondown-editor-mode: ${mode} -->Hello world`,
       });
       const { email } = deserialize(serialized);
 
-      expect(email.editor_mode).toBe("fancy");
-      expect(email.body).toBe("Hello world");
-    });
-
-    it("should preserve the plaintext editor mode through roundtrip", () => {
-      const serialized = serialize({
-        id: "123",
-        subject: "Test",
-        body: "<!-- buttondown-editor-mode: plaintext -->Hello world",
-      });
-      const { email } = deserialize(serialized);
-
-      expect(email.editor_mode).toBe("plaintext");
+      expect(email.editor_mode).toBe(mode);
       expect(email.body).toBe("Hello world");
     });
 
@@ -339,116 +343,81 @@ Third section`;
   });
 
   describe("canonicalizeForDiff", () => {
-    it("should be insensitive to object key order", () => {
-      const local = { id: "123", subject: "Test", body: "Hello world" };
-      const remote = { subject: "Test", body: "Hello world", id: "123" };
+    const base = { id: "123", subject: "T", body: "b" };
 
+    it.each([
+      [
+        "should be insensitive to object key order",
+        base,
+        { body: "b", subject: "T", id: "123" },
+      ],
+      [
+        "should be insensitive to nested key order (metadata, filters)",
+        { ...base, metadata: { a: "1", b: "2" } },
+        { ...base, metadata: { b: "2", a: "1" } },
+      ],
+      [
+        "should treat omitted fields as their documented defaults",
+        base,
+        {
+          ...base,
+          featured: false,
+          email_type: "public" as const,
+          commenting_mode: "enabled" as const,
+          related_email_ids: [],
+        },
+      ],
+      [
+        "should be insensitive to trailing whitespace in bodies",
+        base,
+        { ...base, body: "b\n" },
+      ],
+      [
+        "should treat a local editor_mode field as equal to a remote body sigil",
+        { ...base, editor_mode: "fancy" },
+        { ...base, body: "<!-- buttondown-editor-mode: fancy -->b" },
+      ],
+      [
+        "should ignore extra remote fields not in frontmatter",
+        base,
+        {
+          ...base,
+          creation_date: "2025-01-01",
+          modification_date: "2025-01-02",
+        },
+      ],
+    ])("%s", (_, local, remote) => {
       expect(canonicalizeForDiff(local)).toBe(canonicalizeForDiff(remote));
     });
 
-    it("should be insensitive to nested key order (metadata, filters)", () => {
-      const local = {
-        id: "123",
-        subject: "T",
-        body: "b",
-        metadata: { a: "1", b: "2" },
-      };
-      const remote = {
-        id: "123",
-        subject: "T",
-        body: "b",
-        metadata: { b: "2", a: "1" },
-      };
-
-      expect(canonicalizeForDiff(local)).toBe(canonicalizeForDiff(remote));
-    });
-
-    it("should treat omitted fields as their documented defaults", () => {
-      const local = { id: "123", subject: "T", body: "b" };
-      const remote = {
-        id: "123",
-        subject: "T",
-        body: "b",
-        featured: false,
-        email_type: "public" as const,
-        commenting_mode: "enabled" as const,
-        related_email_ids: [],
-      };
-
-      expect(canonicalizeForDiff(local)).toBe(canonicalizeForDiff(remote));
-    });
-
-    it("should be insensitive to trailing whitespace in bodies", () => {
-      const local = { id: "123", subject: "T", body: "Hello" };
-      const remote = { id: "123", subject: "T", body: "Hello\n" };
-
-      expect(canonicalizeForDiff(local)).toBe(canonicalizeForDiff(remote));
-    });
-
-    it("should detect explicit falsy overrides of truthy remote values", () => {
-      const local = { id: "123", subject: "T", body: "b", featured: false };
-      const remote = { id: "123", subject: "T", body: "b", featured: true };
-
+    it.each([
+      [
+        "should detect explicit falsy overrides of truthy remote values",
+        { ...base, featured: false },
+        { ...base, featured: true },
+      ],
+      [
+        "should detect editor mode changes",
+        { ...base, editor_mode: "plaintext" },
+        { ...base, body: "<!-- buttondown-editor-mode: fancy -->b" },
+      ],
+      [
+        "should produce different output when body differs",
+        { ...base, body: "Updated body" },
+        base,
+      ],
+      [
+        "should produce different output when frontmatter fields differ",
+        { ...base, subject: "New Subject" },
+        base,
+      ],
+      [
+        "should detect attachment changes",
+        { ...base, attachments: ["att_1"] },
+        base,
+      ],
+    ])("%s", (_, local, remote) => {
       expect(canonicalizeForDiff(local)).not.toBe(canonicalizeForDiff(remote));
-    });
-
-    it("should treat a local editor_mode field as equal to a remote body sigil", () => {
-      const local = {
-        id: "123",
-        subject: "T",
-        body: "Hello",
-        editor_mode: "fancy",
-      };
-      const remote = {
-        id: "123",
-        subject: "T",
-        body: "<!-- buttondown-editor-mode: fancy -->Hello",
-      };
-
-      expect(canonicalizeForDiff(local)).toBe(canonicalizeForDiff(remote));
-    });
-
-    it("should detect editor mode changes", () => {
-      const local = {
-        id: "123",
-        subject: "T",
-        body: "Hello",
-        editor_mode: "plaintext",
-      };
-      const remote = {
-        id: "123",
-        subject: "T",
-        body: "<!-- buttondown-editor-mode: fancy -->Hello",
-      };
-
-      expect(canonicalizeForDiff(local)).not.toBe(canonicalizeForDiff(remote));
-    });
-
-    it("should produce different output when body differs", () => {
-      const local = { id: "123", subject: "Test", body: "Updated body" };
-      const remote = { id: "123", subject: "Test", body: "Hello world" };
-
-      expect(canonicalizeForDiff(local)).not.toBe(canonicalizeForDiff(remote));
-    });
-
-    it("should produce different output when frontmatter fields differ", () => {
-      const local = { id: "123", subject: "New Subject", body: "Hello" };
-      const remote = { id: "123", subject: "Old Subject", body: "Hello" };
-
-      expect(canonicalizeForDiff(local)).not.toBe(canonicalizeForDiff(remote));
-    });
-
-    it("should ignore extra remote fields not in frontmatter", () => {
-      const local = { id: "123", subject: "Test", body: "Hello world" };
-      const remote = {
-        id: "123",
-        subject: "Test",
-        body: "Hello world",
-        creation_date: "2025-01-01",
-        modification_date: "2025-01-02",
-      };
-
-      expect(canonicalizeForDiff(local)).toBe(canonicalizeForDiff(remote));
     });
   });
 
@@ -472,26 +441,17 @@ Third section`;
       });
     });
 
-    it("should ignore absolute URLs", () => {
-      const content =
-        "Absolute: ![test](https://example.com/image.png) and ![test](//cdn.example.com/img.jpg)";
-
-      const result = findRelativeImageReferences(content);
-
-      expect(result).toHaveLength(0);
-    });
-
-    it("should ignore data URIs, mailto links, absolute paths, and anchors", () => {
-      const content = [
-        "![d](data:image/png;base64,AAAA)",
-        "![m](mailto:x@example.com)",
-        "![a](/etc/hostname)",
-        "![h](#section)",
-      ].join(" ");
-
-      const result = findRelativeImageReferences(content);
-
-      expect(result).toHaveLength(0);
+    it.each([
+      [
+        "absolute URLs",
+        "Absolute: ![test](https://example.com/image.png) and ![test](//cdn.example.com/img.jpg)",
+      ],
+      ["data URIs", "![d](data:image/png;base64,AAAA)"],
+      ["mailto links", "![m](mailto:x@example.com)"],
+      ["absolute paths", "![a](/etc/hostname)"],
+      ["anchors", "![h](#section)"],
+    ])("should ignore %s", (_, content) => {
+      expect(findRelativeImageReferences(content)).toHaveLength(0);
     });
 
     it("should exclude markdown titles from the captured path", () => {
@@ -588,144 +548,92 @@ Third section`;
     });
   });
 
-  describe("resolveRelativeImageReferences", () => {
-    it("should resolve relative paths to absolute URLs using the image map", () => {
-      const content = "Check out ![photo](../media/photo.png) in this email";
-      const emailDir = "/project/buttondown/emails";
-      const syncedImages: Record<string, { localPath: string; url: string }> = {
-        img1: {
-          localPath: "/project/buttondown/media/photo.png",
-          url: "https://assets.buttondown.email/images/photo.png",
-        },
-      };
-
-      const result = resolveRelativeImageReferences(
-        content,
-        emailDir,
-        syncedImages,
+  describe("synced image references", () => {
+    const emailDir = "/project/buttondown/emails";
+    const synced = (...names: string[]) =>
+      Object.fromEntries(
+        names.map((name) => [
+          name,
+          {
+            localPath: `/project/buttondown/media/${name}`,
+            url: `https://example.com/${name}`,
+          },
+        ]),
       );
 
-      expect(result).toBe(
-        "Check out ![photo](https://assets.buttondown.email/images/photo.png) in this email",
-      );
-    });
-
-    it("should leave references intact when no matching synced image exists", () => {
-      const content = "![photo](../media/unknown.png)";
-      const emailDir = "/project/buttondown/emails";
-      const syncedImages: Record<string, { localPath: string; url: string }> =
-        {};
-
-      const result = resolveRelativeImageReferences(
-        content,
-        emailDir,
-        syncedImages,
-      );
-
-      expect(result).toBe("![photo](../media/unknown.png)");
-    });
-
-    it("should resolve multiple relative references", () => {
-      const content = "![a](../media/one.png) text ![b](../media/two.jpg)";
-      const emailDir = "/project/buttondown/emails";
-      const syncedImages: Record<string, { localPath: string; url: string }> = {
-        img1: {
-          localPath: "/project/buttondown/media/one.png",
-          url: "https://example.com/one.png",
-        },
-        img2: {
-          localPath: "/project/buttondown/media/two.jpg",
-          url: "https://example.com/two.jpg",
-        },
-      };
-
-      const result = resolveRelativeImageReferences(
-        content,
-        emailDir,
-        syncedImages,
-      );
-
-      expect(result).toBe(
+    it.each([
+      [
+        "should resolve relative paths to absolute URLs using the image map",
+        "Check out ![photo](../media/one.png) in this email",
+        synced("one.png"),
+        "Check out ![photo](https://example.com/one.png) in this email",
+      ],
+      [
+        "should leave references intact when no matching synced image exists",
+        "![photo](../media/unknown.png)",
+        synced(),
+        "![photo](../media/unknown.png)",
+      ],
+      [
+        "should resolve multiple relative references",
+        "![a](../media/one.png) text ![b](../media/two.jpg)",
+        synced("one.png", "two.jpg"),
         "![a](https://example.com/one.png) text ![b](https://example.com/two.jpg)",
-      );
-    });
-
-    it("should resolve duplicate references to the same image", () => {
-      const content = "![a](./one.png) then again ![a](./one.png)";
-      const syncedImages = {
-        img1: { localPath: "/d/one.png", url: "https://example.com/one.png" },
-      };
-
-      const result = resolveRelativeImageReferences(
-        content,
-        "/d",
-        syncedImages,
-      );
-
-      expect(result).toBe(
+      ],
+      [
+        "should resolve duplicate references to the same image",
+        "![a](../media/one.png) then again ![a](../media/one.png)",
+        synced("one.png"),
         "![a](https://example.com/one.png) then again ![a](https://example.com/one.png)",
+      ],
+    ])("resolveRelativeImageReferences %s", (_, content, images, expected) => {
+      expect(resolveRelativeImageReferences(content, emailDir, images)).toBe(
+        expected,
       );
     });
-  });
 
-  describe("convertAbsoluteToRelativeImages", () => {
-    it("should convert absolute URLs to relative paths for synced images", () => {
-      const content =
-        "![photo](https://assets.buttondown.email/images/photo.png)";
-      const emailDir = "/project/buttondown/emails";
-      const syncedImages: Record<string, { localPath: string; url: string }> = {
-        img1: {
-          localPath: "/project/buttondown/media/photo.png",
-          url: "https://assets.buttondown.email/images/photo.png",
-        },
-      };
-
-      const result = convertAbsoluteToRelativeImages(
-        content,
-        emailDir,
-        syncedImages,
+    it.each([
+      [
+        "should convert absolute URLs to relative paths for synced images",
+        "![photo](https://example.com/one.png)",
+        synced("one.png"),
+        "![photo](../media/one.png)",
+      ],
+      [
+        "should leave non-synced absolute URLs intact",
+        "![photo](https://other-cdn.com/photo.png)",
+        synced(),
+        "![photo](https://other-cdn.com/photo.png)",
+      ],
+      [
+        "should convert multiple absolute URLs",
+        "![a](https://example.com/one.png) and ![b](https://example.com/two.jpg)",
+        synced("one.png", "two.jpg"),
+        "![a](../media/one.png) and ![b](../media/two.jpg)",
+      ],
+      [
+        "should wrap paths containing spaces in angle brackets",
+        "![a](https://example.com/my photo.png)",
+        synced("my photo.png"),
+        "![a](<../media/my photo.png>)",
+      ],
+    ])("convertAbsoluteToRelativeImages %s", (_, content, images, expected) => {
+      expect(convertAbsoluteToRelativeImages(content, emailDir, images)).toBe(
+        expected,
       );
-
-      expect(result).toBe("![photo](../media/photo.png)");
     });
 
-    it("should leave non-synced absolute URLs intact", () => {
-      const content = "![photo](https://other-cdn.com/photo.png)";
-      const emailDir = "/project/buttondown/emails";
-      const syncedImages: Record<string, { localPath: string; url: string }> =
-        {};
-
-      const result = convertAbsoluteToRelativeImages(
-        content,
+    it("should round-trip a synced image whose filename contains a space", () => {
+      const images = synced("my photo.png");
+      const relative = convertAbsoluteToRelativeImages(
+        "![a](https://example.com/my photo.png)",
         emailDir,
-        syncedImages,
+        images,
       );
-
-      expect(result).toBe("![photo](https://other-cdn.com/photo.png)");
-    });
-
-    it("should convert multiple absolute URLs", () => {
-      const content =
-        "![a](https://example.com/one.png) and ![b](https://example.com/two.jpg)";
-      const emailDir = "/project/buttondown/emails";
-      const syncedImages: Record<string, { localPath: string; url: string }> = {
-        img1: {
-          localPath: "/project/buttondown/media/one.png",
-          url: "https://example.com/one.png",
-        },
-        img2: {
-          localPath: "/project/buttondown/media/two.jpg",
-          url: "https://example.com/two.jpg",
-        },
-      };
-
-      const result = convertAbsoluteToRelativeImages(
-        content,
-        emailDir,
-        syncedImages,
+      expect(findRelativeImageReferences(relative)).toHaveLength(1);
+      expect(resolveRelativeImageReferences(relative, emailDir, images)).toBe(
+        "![a](https://example.com/my photo.png)",
       );
-
-      expect(result).toBe("![a](../media/one.png) and ![b](../media/two.jpg)");
     });
   });
 });

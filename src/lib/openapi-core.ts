@@ -15,9 +15,8 @@ type RequiredKeysOf<TType extends object> = TType extends any
     >
   : never;
 
-type HasRequiredKeys<TType extends object> = RequiredKeysOf<TType> extends never
-  ? false
-  : true;
+type HasRequiredKeys<TType extends object> =
+  RequiredKeysOf<TType> extends never ? false : true;
 
 type Dig<TObject, TPattern> = TObject[keyof TObject & TPattern];
 
@@ -37,8 +36,8 @@ type Middleware<TParams extends any[], TReturn> = (
 const createAsyncMiddlewareRunner = <TParams extends any[], TReturn>(
   middlewares: [
     ...Middleware<TParams, Promise<TReturn>>[],
-    Middleware<TParams, Promise<TReturn>>
-  ]
+    Middleware<TParams, Promise<TReturn>>,
+  ],
 ) => {
   // prettier-ignore
   return middlewares.reduceRight<(...params: TParams) => Promise<TReturn>>(
@@ -52,14 +51,7 @@ type FetchMiddleware = Middleware<[request: Request], Promise<Response>>;
 
 // #region Request
 type HttpMethod =
-  | "get"
-  | "put"
-  | "post"
-  | "delete"
-  | "options"
-  | "head"
-  | "patch"
-  | "trace";
+  "get" | "put" | "post" | "delete" | "options" | "head" | "patch" | "trace";
 
 type BodyType<T = unknown> = {
   json: T;
@@ -86,8 +78,8 @@ type BodyOptions<T> = T extends { requestBody: { content: infer C } }
   ? C extends { "application/json": infer B extends Record<string, unknown> }
     ? { body: B }
     : C extends { "multipart/form-data": Record<string, unknown> }
-    ? { body: FormData }
-    : {}
+      ? { body: FormData }
+      : {}
   : { body?: BodyInit };
 
 type RequestOptions<T> = ParamsOptions<T> &
@@ -177,7 +169,7 @@ type ExactBody<TOperation, TInit> = TInit extends { body: infer TBody }
 
 type ClientMethod<TPaths extends Paths, TMethod extends HttpMethod> = <
   TPath extends PathsWithMethod<TPaths, TMethod>,
-  TInit extends FetchOptions<TPaths[TPath][TMethod]>
+  TInit extends FetchOptions<TPaths[TPath][TMethod]>,
 >(
   path: TPath,
   ...rest: HasRequiredKeys<TInit> extends true
@@ -234,7 +226,7 @@ export const createClient = <TPaths extends {}>({
         headers,
         parseAs = "json",
         ...init
-      }: FetchOptions<{}> = {}
+      }: FetchOptions<{}> = {},
     ) => {
       headers = new Headers(headers);
 
@@ -308,7 +300,7 @@ export const createClient = <TPaths extends {}>({
 // #region Request serializers
 const serializePathParams = (
   path: string,
-  params: Record<string, unknown> = {}
+  params: Record<string, unknown> = {},
 ): string => {
   return path.replace(/\{([^}]+)\}/g, (_match, key) => {
     // Encode so an id containing "/" or "../" can't address a different
@@ -318,7 +310,7 @@ const serializePathParams = (
 };
 
 export const serializeQueryParams = (
-  params: Record<string, unknown> = {}
+  params: Record<string, unknown> = {},
 ): string => {
   let searchParams: URLSearchParams | undefined;
 

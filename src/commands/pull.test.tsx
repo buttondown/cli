@@ -1,11 +1,11 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import delay from "delay";
 import { render } from "ink-testing-library";
 import { writeSyncState } from "../sync/state.js";
-import { jsonResponse, parseUrl } from "../test-helpers.js";
+import { jsonResponse, mockFetch } from "../test-helpers.js";
 import Pull from "./pull.js";
 
 describe("pull", () => {
@@ -24,18 +24,19 @@ describe("pull", () => {
     }
   });
 
+  function renderPull() {
+    render(
+      <Pull
+        baseUrl="https://api.buttondown.com"
+        apiKey="test-key"
+        directory={tempDir}
+      />,
+    );
+    return delay(1000);
+  }
+
   test("should convert absolute image URLs to relative paths in pulled emails", async () => {
-    globalThis.fetch = mock(async (input: Request | string) => {
-      const url = parseUrl(input);
-
-      // Base resources return empty
-      if (url.pathname.includes("/automations"))
-        return jsonResponse({ results: [], count: 0 });
-      if (url.pathname.includes("/newsletters"))
-        return jsonResponse({ results: [], count: 0 });
-      if (url.pathname.includes("/snippets"))
-        return jsonResponse({ results: [], count: 0 });
-
+    mockFetch((_, url) => {
       // Images API
       if (url.pathname === "/images") {
         return jsonResponse({
@@ -69,19 +70,9 @@ describe("pull", () => {
           count: 1,
         });
       }
+    });
 
-      return jsonResponse({});
-    }) as unknown as typeof fetch;
-
-    render(
-      <Pull
-        baseUrl="https://api.buttondown.com"
-        apiKey="test-key"
-        directory={tempDir}
-      />,
-    );
-
-    await delay(1000);
+    await renderPull();
 
     // Email should have relative path, not absolute URL
     const emailContent = await readFile(
@@ -112,18 +103,7 @@ describe("pull", () => {
   });
 
   test("should leave non-image URLs intact in pulled emails", async () => {
-    globalThis.fetch = mock(async (input: Request | string) => {
-      const url = parseUrl(input);
-
-      if (url.pathname.includes("/automations"))
-        return jsonResponse({ results: [], count: 0 });
-      if (url.pathname.includes("/newsletters"))
-        return jsonResponse({ results: [], count: 0 });
-      if (url.pathname.includes("/snippets"))
-        return jsonResponse({ results: [], count: 0 });
-      if (url.pathname === "/images")
-        return jsonResponse({ results: [], count: 0 });
-
+    mockFetch((_, url) => {
       if (url.pathname === "/emails") {
         return jsonResponse({
           results: [
@@ -137,19 +117,9 @@ describe("pull", () => {
           count: 1,
         });
       }
+    });
 
-      return jsonResponse({});
-    }) as unknown as typeof fetch;
-
-    render(
-      <Pull
-        baseUrl="https://api.buttondown.com"
-        apiKey="test-key"
-        directory={tempDir}
-      />,
-    );
-
-    await delay(1000);
+    await renderPull();
 
     const emailContent = await readFile(
       path.join(tempDir, "emails", "links-email.md"),
@@ -159,16 +129,7 @@ describe("pull", () => {
   });
 
   test("should handle pull with multiple images", async () => {
-    globalThis.fetch = mock(async (input: Request | string) => {
-      const url = parseUrl(input);
-
-      if (url.pathname.includes("/automations"))
-        return jsonResponse({ results: [], count: 0 });
-      if (url.pathname.includes("/newsletters"))
-        return jsonResponse({ results: [], count: 0 });
-      if (url.pathname.includes("/snippets"))
-        return jsonResponse({ results: [], count: 0 });
-
+    mockFetch((_, url) => {
       if (url.pathname === "/images") {
         return jsonResponse({
           results: [
@@ -205,19 +166,9 @@ describe("pull", () => {
           count: 1,
         });
       }
+    });
 
-      return jsonResponse({});
-    }) as unknown as typeof fetch;
-
-    render(
-      <Pull
-        baseUrl="https://api.buttondown.com"
-        apiKey="test-key"
-        directory={tempDir}
-      />,
-    );
-
-    await delay(1000);
+    await renderPull();
 
     const emailContent = await readFile(
       path.join(tempDir, "emails", "multi-image.md"),
@@ -256,16 +207,7 @@ describe("pull", () => {
 
     let imageDownloadCount = 0;
 
-    globalThis.fetch = mock(async (input: Request | string) => {
-      const url = parseUrl(input);
-
-      if (url.pathname.includes("/automations"))
-        return jsonResponse({ results: [], count: 0 });
-      if (url.pathname.includes("/newsletters"))
-        return jsonResponse({ results: [], count: 0 });
-      if (url.pathname.includes("/snippets"))
-        return jsonResponse({ results: [], count: 0 });
-
+    mockFetch((_, url) => {
       if (url.pathname === "/images") {
         return jsonResponse({
           results: [
@@ -297,19 +239,9 @@ describe("pull", () => {
           count: 1,
         });
       }
+    });
 
-      return jsonResponse({});
-    }) as unknown as typeof fetch;
-
-    render(
-      <Pull
-        baseUrl="https://api.buttondown.com"
-        apiKey="test-key"
-        directory={tempDir}
-      />,
-    );
-
-    await delay(1000);
+    await renderPull();
 
     // Should NOT re-download the already-synced image
     expect(imageDownloadCount).toBe(0);

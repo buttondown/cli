@@ -44,7 +44,7 @@ export type Resource<Model, SerializedModel> = {
 
 export const constructClient = (configuration: Configuration) => {
   return createClient<paths>({
-    base: configuration.baseUrl,
+    base: configuration.baseUrl.replace(/\/+$/, ""),
     middlewares: [
       async (request, next) => {
         request.headers.set("authorization", `Token ${configuration.apiKey}`);
@@ -109,7 +109,10 @@ export async function paginatedList<T>(
   fetchPage: (
     page: number,
     pageSize: number,
-  ) => Promise<{ data?: { results?: T[] }; error?: unknown }>,
+  ) => Promise<{
+    data?: { results?: T[]; next?: string | null };
+    error?: unknown;
+  }>,
 ): Promise<T[]> {
   const items: T[] = [];
   let page = 1;
@@ -120,10 +123,8 @@ export async function paginatedList<T>(
     const results = response.data?.results;
     if (results?.length) {
       items.push(...results);
-      hasMore = results.length === PAGE_SIZE;
-    } else {
-      hasMore = false;
     }
+    hasMore = Boolean(results?.length && response.data?.next);
     page++;
   }
   return items;

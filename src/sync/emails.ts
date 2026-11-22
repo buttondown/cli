@@ -40,6 +40,7 @@ export interface RelativeImageReference {
 
 export type FrontMatterFields = Pick<
   Email,
+  | "attachments"
   | "id"
   | "subject"
   | "email_type"
@@ -58,6 +59,7 @@ export type FrontMatterFields = Pick<
 >;
 
 export const FRONT_MATTER_FIELDS: (keyof FrontMatterFields)[] = [
+  "attachments",
   "id",
   "subject",
   "email_type",
@@ -349,7 +351,10 @@ export function convertAbsoluteToRelativeImages(
       const relativePath = toPosixPath(
         path.relative(emailDir, syncedImage.localPath),
       );
-      return `![${altText}](${relativePath})`;
+      const destination = /[\s)]/.test(relativePath)
+        ? `<${relativePath}>`
+        : relativePath;
+      return `![${altText}](${destination})`;
     }
 
     return match;
@@ -425,7 +430,6 @@ export const REMOTE_EMAILS_RESOURCE: Resource<Email[], Email[]> = {
                 "id",
                 "modification_date",
                 "source",
-                "suppression_reason",
                 "template",
               ]),
               attachments: attachments ?? undefined,
