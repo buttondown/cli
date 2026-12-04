@@ -4,7 +4,7 @@
 // (and verified by CI's generated-files check) — never edit the copy directly.
 
 // #region Utility types
-type RequiredKeysOf<TType extends object> = TType extends any
+type RequiredKeysOf<TType extends object> = TType extends unknown
   ? Exclude<
       {
         [Key in keyof TType]: TType extends Record<Key, TType[Key]>
@@ -20,7 +20,7 @@ type HasRequiredKeys<TType extends object> =
 
 type Dig<TObject, TPattern> = TObject[keyof TObject & TPattern];
 
-type GetValueWithDefault<TObject, TPattern, TDefault> = TObject extends any
+type GetValueWithDefault<TObject, TPattern, TDefault> = TObject extends unknown
   ? Dig<TObject, TPattern> extends never
     ? TDefault
     : Dig<TObject, TPattern>
@@ -29,11 +29,11 @@ type GetValueWithDefault<TObject, TPattern, TDefault> = TObject extends any
 // #endregion
 
 // #region Middleware runner
-type Middleware<TParams extends any[], TReturn> = (
+type Middleware<TParams extends unknown[], TReturn> = (
   ...params: [...TParams, next: (...params: TParams) => TReturn]
 ) => TReturn;
 
-const createAsyncMiddlewareRunner = <TParams extends any[], TReturn>(
+const createAsyncMiddlewareRunner = <TParams extends unknown[], TReturn>(
   middlewares: [
     ...Middleware<TParams, Promise<TReturn>>[],
     Middleware<TParams, Promise<TReturn>>,
@@ -63,8 +63,8 @@ type BodyType<T = unknown> = {
 
 type ParseAs = keyof BodyType;
 
-type ParamsOptions<T> = T extends { parameters: any }
-  ? HasRequiredKeys<Dig<T["parameters"], string>> extends true
+type ParamsOptions<T> = T extends { parameters: unknown }
+  ? HasRequiredKeys<Extract<Dig<T["parameters"], string>, object>> extends true
     ? { params: T["parameters"] }
     : { params?: T["parameters"] }
   : {
@@ -96,8 +96,10 @@ type ErrorStatus = 500 | 501 | 502 | 503 | 504 | 505 | 506 | 507 | 508 | 510 | 5
 
 type MediaType = `${string}/${string}`;
 
-type ResponseContent<T> = T extends { content: any } ? T["content"] : unknown;
-type ResponseObjectMap<T> = T extends { responses: any }
+type ResponseContent<T> = T extends { content: unknown }
+  ? T["content"]
+  : unknown;
+type ResponseObjectMap<T> = T extends { responses: unknown }
   ? T["responses"]
   : unknown;
 
@@ -194,7 +196,7 @@ export interface ClientOptions {
   fetch?: typeof fetch;
 }
 
-const isBodyInit = (body: any): boolean => {
+const isBodyInit = (body: unknown): boolean => {
   return (
     body instanceof Blob ||
     body instanceof ReadableStream ||
@@ -293,7 +295,7 @@ export const createClient = <TPaths extends {}>({
     head: createHttpMethod("head"),
     patch: createHttpMethod("patch"),
     trace: createHttpMethod("trace"),
-  } as any;
+  } as unknown as Client<TPaths>;
 };
 // #endregion
 
